@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chess and checkers for two</title>
 <meta name="claude:search" content="A chess and checkers board game for two players, each on their own phone. One player creates a game and gets a short code or link, the other joins, and moves appear on both screens. Checkers can be played with Russian or American rules. Green and buff tournament board, tap a piece then a square to move; also works as pass-and-play on one phone.">
+<!-- These lines let the page be put on a phone's home screen like an app, with its own icon and no address bar. -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chess">
+<meta name="theme-color" content="#e7ebe2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101713" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap">
 <style>

@@ -15,6 +15,7 @@ Live page: https://strugatskyl.github.io/drone-defense-sim/chess/
 | `checkers-rules.js` | The rules of checkers, Russian and American. No screen code. |
 | `link.js` | The connection between phones. Knows nothing about the games. |
 | `app.js` | The screen: games list, board, taps, and keeping the game in step with the other phone. |
+| `manifest.json`, `icon-*.png` | Let the page be added to a phone's home screen as an app with its own icon. Icons are drawn by `tests/make-icons.js`. |
 | `tests/` | Automatic checks. Not needed to play. |
 
 ## How two phones stay in step
