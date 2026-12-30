@@ -29,6 +29,12 @@ one is down). Every phone in that game receives it and keeps whichever copy is n
 relay also remembers the last copy, and each phone keeps its own copy in browser storage, so
 closing the page or losing signal does not lose the game.
 
+Some networks (schools, guest Wi-Fi) block WebSockets. For those `link.js` has a second,
+slower road that needs only ordinary web requests: ntfy.sh, a public notification service
+(send = a POST, listen = a stream of server-sent events). A phone uses it when it cannot reach
+any MQTT relay, and the other phones notice and answer the same way. It has a daily message
+limit, so it is the spare road, not the main one.
+
 The relays are public test services with no guarantee. Nothing private goes through them:
 a first name and the moves. If they ever become unreliable, only `link.js` needs replacing
 (for example with Firebase); the rest of the code does not care how messages travel.
@@ -43,5 +49,5 @@ cd tests
 npm install
 npm run rules    # move counts against published reference numbers, plus hand-made positions
 npm run link     # the connection, against two local relays
-npm run screen   # two browsers play each other; whole random games are played through the screen
+npm run screen   # two browsers play each other over both roads; whole random games are played through the screen
 ```

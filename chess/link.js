@@ -3,12 +3,17 @@
 // (MQTT brokers) and, after every change, sends the whole game state to a topic named after
 // the game code. Everyone on that topic receives it. The relay also keeps the last state, so a
 // phone that reconnects catches up at once. Several relays are used side by side in case one is down.
+// Some networks (schools, guest Wi-Fi) block WebSockets. For those there is a second, slower road
+// that needs only ordinary web requests: ntfy.sh, a public notification service. It is used when
+// this phone, or a phone it is playing with, cannot reach any of the MQTT relays.
 // Nothing here knows the rules of any game: it only carries small JSON messages.
 (function (root) {
   'use strict';
 
   const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt'];
   const TOPIC = 'cle-boardgames/v1/';
+  const HTTP_RELAY = 'https://ntfy.sh/';
+  const HTTP_TOPIC = 'cle-boardgames-v1-';
   const enc = new TextEncoder(), dec = new TextDecoder();
 
   function join(parts) {
@@ -136,45 +141,104 @@
     };
   }
 
-  // The link the game uses. handlers: status(online), state(object), hello(object).
-  function create(handlers, relayUrls) {
-    let code = null, wasOnline = false;
-    const relays = (relayUrls || RELAYS).map(u => Relay(u, onMessage, onChange));
+  // The slow road: sending is a web POST, listening is a stream of server-sent events.
+  // The service keeps recent messages, so "?since=latest" hands a newcomer the last game state.
+  function HttpRelay(base, onMessage, onChange) {
+    let code = null, streams = [], open = false, reachable = false, stopped = false, timer = null;
+    const topic = kind => HTTP_TOPIC + code + '-' + kind;
+    const set = v => { if (open !== v) { open = v; onChange(); } };
 
-    function onChange() {
-      const now = relays.some(r => r.isOpen());
-      if (now !== wasOnline) { wasOnline = now; handlers.status(now); }
-      else if (now) handlers.status(now);   // a second relay came up: say hello on it too
+    function listen(kind, since) {
+      const es = new EventSource(base + topic(kind) + '/sse' + since);
+      es.onmessage = ev => {
+        let m;
+        try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (m && m.event === 'message' && typeof m.message === 'string') onMessage(kind, m.message);
+      };
+      return es;
     }
-    function onMessage(topic, msg) {
-      if (!code || !topic.startsWith(TOPIC + code + '/')) return;
+    function shut() { clearTimeout(timer); streams.forEach(es => es.close()); streams = []; }
+    function connect() {
+      shut();
+      if (stopped || !code || typeof EventSource === 'undefined') { set(false); return; }
+      try { streams = [listen('s', '?since=latest'), listen('h', '')]; } catch (e) { shut(); set(false); retry(); return; }
+      const s = streams[0];
+      s.onopen = () => { reachable = true; set(true); };
+      s.onerror = () => {
+        set(false);
+        if (s.readyState === 2) retry();        // the browser gave up; otherwise it reconnects by itself
+      };
+    }
+    function retry() { clearTimeout(timer); if (!stopped) timer = setTimeout(connect, 8000); }
+    // Before any game is open, just find out whether the service can be reached at all.
+    function probe() {
+      if (stopped || reachable || typeof fetch === 'undefined') return;
+      try { fetch(base + 'v1/health', { mode: 'no-cors', cache: 'no-store' }).then(() => { reachable = true; onChange(); }, () => {}); } catch (e) { /* no fetch here */ }
+    }
+
+    return {
+      start: probe,
+      isOpen: () => (code ? open : reachable),
+      open(newCode) { code = newCode; if (code) connect(); else { shut(); open = false; } },
+      publish(kind, msg) {
+        if (!code || enc.encode(msg).length > 3800) return false;     // the service takes short messages only
+        try { fetch(base + topic(kind), { method: 'POST', body: msg }).catch(() => {}); return true; } catch (e) { return false; }
+      },
+      wake() {
+        if (stopped) return;
+        if (!code) probe();
+        else if (!streams.length || streams[0].readyState === 2) connect();
+      },
+      stop() { stopped = true; shut(); open = false; },
+    };
+  }
+
+  // The link the game uses. handlers: status(online), state(object), hello(object).
+  // "wide" on a send means: some phone in this game is on the slow road, so use that road too.
+  function create(handlers, relayUrls, httpBase) {
+    let code = null;
+    const relays = (relayUrls || RELAYS).map(u => Relay(u, onMqtt, onChange));
+    const http = httpBase === null ? null : HttpRelay(httpBase || HTTP_RELAY, deliver, onChange);
+    const fast = () => relays.some(r => r.isOpen());
+    const online = () => fast() || !!(http && http.isOpen());
+
+    function onChange() { handlers.status(online()); }
+    function onMqtt(topic, msg) { if (code && topic.startsWith(TOPIC + code + '/')) deliver(topic.slice(-1), msg); }
+    function deliver(kind, msg) {
       let data;
       try { data = JSON.parse(msg); } catch (e) { return; }
       if (!data || typeof data !== 'object') return;
-      const kind = topic.slice(-1);
       if (kind === 's') handlers.state(data);
       else if (kind === 'h') handlers.hello(data);
     }
-    const send = (kind, obj, retain) => relays.map(r => r.publish(TOPIC + code + '/' + kind, JSON.stringify(obj), retain)).some(Boolean);
+    function send(kind, obj, retain, slowToo) {
+      const msg = JSON.stringify(obj);
+      const a = relays.map(r => r.publish(TOPIC + code + '/' + kind, msg, retain)).some(Boolean);
+      const b = http && slowToo ? http.publish(kind, msg) : false;
+      return a || b;
+    }
 
     return {
-      start() { relays.forEach(r => r.start()); },
-      online: () => relays.some(r => r.isOpen()),
-      count: () => relays.filter(r => r.isOpen()).length,
-      total: relays.length,
+      start() { relays.forEach(r => r.start()); if (http) http.start(); },
+      online,
+      slowOnly: () => !fast(),                 // no MQTT relay reachable: only the slow road works
+      count: () => relays.filter(r => r.isOpen()).length + (http && http.isOpen() ? 1 : 0),
+      total: relays.length + (http ? 1 : 0),
       open(newCode) {
         if (code === newCode) return;
         if (code) relays.forEach(r => r.unsubscribe(TOPIC + code + '/+'));
         code = newCode;
         if (code) relays.forEach(r => r.subscribe(TOPIC + code + '/+'));
+        if (http) http.open(code);
       },
-      sendState: obj => (code ? send('s', obj, true) : false),
-      sendHello: obj => (code ? send('h', obj, false) : false),
-      wake() { relays.forEach(r => r.wake()); },
-      stop() { relays.forEach(r => r.stop()); },
+      sendState: (obj, wide) => (code ? send('s', obj, true, wide || !fast()) : false),
+      // A "beat" is the regular still-here signal. It never goes by the slow road, which has a daily message limit.
+      sendHello: (obj, wide, beat) => (code ? send('h', obj, false, !beat && (wide || !fast())) : false),
+      wake() { relays.forEach(r => r.wake()); if (http) http.wake(); },
+      stop() { relays.forEach(r => r.stop()); if (http) http.stop(); },
     };
   }
 
-  root.GameLink = { create, RELAYS };
+  root.GameLink = { create, RELAYS, HTTP_RELAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.GameLink;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

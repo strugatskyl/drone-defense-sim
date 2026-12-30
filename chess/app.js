@@ -43,7 +43,7 @@
   let G = null;                // the game document
   let V = null;                // what follows from it: position, legal moves, is it over
   let ui = freshUi();
-  let peers = {};              // other phones in the room: id -> when last heard
+  let peers = {};              // other phones in the room: id -> { t: when last heard, slow: it has only the slow connection }
   let joinedAt = 0, notFound = false, searchTimer = null, lastResend = 0, lastHello = 0, resendTimer = null;
   let netState = 'connecting'; // 'connecting' | 'online' | 'offline'
   function freshUi() { return { sel: null, promo: null, flipped: false, confirm: null, invite: false }; }
@@ -63,7 +63,7 @@
       const game = raw.game === 'chess' || raw.game === 'checkers' ? raw.game : null;
       if (!game) return null;
       const seat = s => (s && typeof s.id === 'string' && s.id.length >= 8 && s.id.length <= 40 ? { id: s.id, name: tidyName(s.name) || 'Player' } : null);
-      const moves = Array.isArray(raw.moves) ? raw.moves : null;
+      const moves = typeof raw.moves === 'string' ? raw.moves.split(' ').filter(Boolean) : Array.isArray(raw.moves) ? raw.moves : null;
       if (!moves || moves.length > 800 || !moves.every(m => typeof m === 'string' && MOVE_RE.test(m))) return null;
       const side = c => c === 'w' || c === 'b';
       let end = null, offer = null;
@@ -110,7 +110,16 @@
   const mySeat = () => (mode === 'room' && G ? (G.seats.w && G.seats.w.id === ME ? 'w' : G.seats.b && G.seats.b.id === ME ? 'b' : null) : null);
   const bothSeated = () => mode === 'local' || !!(G && G.seats.w && G.seats.b);
   const canAct = () => !!V && !V.st.over && (mode === 'local' || (bothSeated() && mySeat() === V.pos.turn));
-  const present = id => !!peers[id] && Date.now() - peers[id] < 50000;
+  const present = id => !!peers[id] && Date.now() - peers[id].t < 50000;
+  // "Here / away" is only known when both phones use the fast connection, which carries the still-here signal.
+  const presenceKnown = id => !link.slowOnly() && !(peers[id] && peers[id].slow);
+  // Note what we learn about another phone. `live` is false for a stored copy of the game,
+  // which tells us how that phone connects but not whether it is here right now.
+  const heard = (id, slow, live) => { const p = peers[id] || { t: 0, slow: false }; peers[id] = { t: live ? Date.now() : p.t, slow: slow === undefined ? p.slow : !!slow }; };
+  // Is anyone in this game on the slow connection? Then every message must go that way too.
+  const wide = () => Object.keys(peers).some(id => peers[id].slow);
+  // What travels: the document with the move list packed into one string, plus who is sending it and how.
+  const pushState = () => link.sendState(Object.assign({}, G, { moves: G.moves.join(' '), from: ME, slow: link.slowOnly() }), wide());
   const seatName = c => (mode === 'local' ? COLOR[c] : (G && G.seats[c] ? G.seats[c].name : COLOR[c]));
   const wins = c => (mode === 'room' && c === mySeat() ? 'You win' : seatName(c) + ' wins');
 
@@ -133,13 +142,15 @@
     G.v++; G.ts = Date.now(); G.by = ME;
     V = build(G);
     persist();
-    if (mode === 'room') link.sendState(G);
+    if (mode === 'room') pushState();
     render(animate);
     return G.moves.length - before;
   }
 
   // ---------- the connection ----------
-  const testRelays = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && Array.isArray(window.CB_TEST_RELAYS) ? window.CB_TEST_RELAYS : null;
+  const testing = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const testRelays = testing && Array.isArray(window.CB_TEST_RELAYS) ? window.CB_TEST_RELAYS : null;
+  const testHttp = testing && 'CB_TEST_HTTP' in window ? window.CB_TEST_HTTP : undefined;
   const link = GameLink.create({
     status(online) {
       netState = online ? 'online' : 'offline';
@@ -148,27 +159,29 @@
     },
     state: onState,
     hello: onHello,
-  }, testRelays);
+  }, testRelays, testHttp);
 
-  function hello(bye) {
+  // `everyRoad` is used once on entering a game, so that a phone on the slow road learns we are here.
+  function hello(bye, beat, everyRoad) {
     if (mode !== 'room') return;
     lastHello = Date.now();
-    link.sendHello({ id: ME, v: G ? G.v : 0, bye: !!bye });
+    link.sendHello({ id: ME, v: G ? G.v : 0, bye: !!bye, slow: link.slowOnly() }, everyRoad || wide(), beat);
   }
   function resend() {
     if (!G || mode !== 'room') return;
     const wait = 1500 - (Date.now() - lastResend);
     if (wait > 0) { clearTimeout(resendTimer); resendTimer = setTimeout(resend, wait); return; }
     lastResend = Date.now();
-    link.sendState(G);
+    pushState();
   }
 
   function onHello(h) {
     if (mode !== 'room' || typeof h.id !== 'string' || h.id === ME || h.id.length > 40) return;
     const knew = present(h.id);
-    if (h.bye) delete peers[h.id]; else peers[h.id] = Date.now();
+    const wasWide = wide();
+    if (h.bye) delete peers[h.id]; else heard(h.id, h.slow, true);
     const theirs = Number(h.v) || 0;
-    if (G && theirs < G.v) resend();                                  // they are behind: send them the game
+    if (G && (theirs < G.v || (wide() && !wasWide))) resend();      // they are behind (or just switched to the slow road): send them the game
     else if (!h.bye && (!knew || !G || theirs > G.v) && Date.now() - lastHello > 1500) hello();   // let them know we are here
     if (knew !== present(h.id)) render();
   }
@@ -177,7 +190,11 @@
     if (mode !== 'room') return;
     const doc = clean(raw);
     if (!doc || doc.code !== roomCode) return;
-    if (doc.by && doc.by !== ME) peers[doc.by] = Date.now();
+    if (typeof raw.from === 'string' && raw.from !== ME && raw.from.length <= 40) {
+      const wasWide = wide();
+      heard(raw.from, raw.slow, false);
+      if (G && wide() && !wasWide) resend();        // the sender is on the slow road: make sure our copy goes that way too
+    }
     if (G && !newer(doc, G)) { if (newer(G, doc)) resend(); return; }
     const view = build(doc);
     if (!view) return;
@@ -214,9 +231,9 @@
     if (G) {
       const seat = mySeat();
       if (seat && G.seats[seat].name !== myName()) change(g => { g.seats[seat].name = myName(); });
-      else { persist(); if (fresh) link.sendState(G); else { lastResend = Date.now(); resend(); } if (!takeSeat()) render(); }
+      else { persist(); if (fresh) pushState(); else { lastResend = Date.now(); resend(); } if (!takeSeat()) render(); }
     } else render();
-    hello();
+    hello(false, false, true);
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { if (mode === 'room' && roomCode === code && !G) { notFound = true; render(); } }, 9000);
     setTimeout(() => { if (mode === 'room' && roomCode === code && G && !mySeat()) render(); }, 5600);   // lets a watcher see the "Play as" buttons
@@ -407,7 +424,7 @@
     if (mode === 'room' && seat) {
       const st = el('span', 'st');
       if (seat.id === ME) st.textContent = 'you';
-      else { const on = present(seat.id); st.appendChild(el('span', 'dot ' + (on ? 'on' : ''))); st.appendChild(document.createTextNode(on ? 'here' : 'away')); }
+      else if (presenceKnown(seat.id)) { const on = present(seat.id); st.appendChild(el('span', 'dot ' + (on ? 'on' : ''))); st.appendChild(document.createTextNode(on ? 'here' : 'away')); }
       node.appendChild(st);
     }
     if (V) node.appendChild(captured(color));
@@ -453,7 +470,7 @@
     }
     if (watching) {
       // A seat whose player has gone away can be taken, e.g. after reopening the link in another browser.
-      if (Date.now() - joinedAt > 5000) for (const c of ['w', 'b']) if (G.seats[c] && !present(G.seats[c].id)) acts.appendChild(button(`Play as ${COLOR[c]}`, () => takeOver(c), true));
+      if (Date.now() - joinedAt > 5000) for (const c of ['w', 'b']) if (G.seats[c] && presenceKnown(G.seats[c].id) && !present(G.seats[c].id)) acts.appendChild(button(`Play as ${COLOR[c]}`, () => takeOver(c), true));
       return;
     }
     if (room && !bothSeated()) return;
@@ -514,7 +531,7 @@
     dot.hidden = mode !== 'room';
     dot.className = 'dot ' + (netState === 'online' ? 'on' : 'off');
     dot.title = netState === 'online' ? 'Connected' : 'Not connected';
-    $('net').title = link.count() + ' of ' + link.total + ' relays connected';
+    $('net').title = link.count() + ' of ' + link.total + ' connections up' + (netState === 'online' && link.slowOnly() ? ' (slow road only)' : '');
     if (mode === 'room') renderInvite();
   }
 
@@ -679,7 +696,7 @@
     window.addEventListener('pagehide', () => hello(true));
     window.addEventListener('hashchange', () => { if (!fromHash() && mode === 'room' && !location.hash.replace('#', '')) leave(); });
     // Say "still here" now and then, and let a silent opponent fade to "away".
-    setInterval(() => { if (mode === 'room') { if (!document.hidden) hello(); render(); } }, 20000);
+    setInterval(() => { if (mode === 'room') { if (!document.hidden) hello(false, true); render(); } }, 20000);
     setTimeout(() => { if (netState === 'connecting') { netState = 'offline'; renderNet(); } }, 7000);
     link.start();
 

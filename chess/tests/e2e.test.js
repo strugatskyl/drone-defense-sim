@@ -2,19 +2,22 @@
 const { chromium } = require('playwright-core');
 const startBroker = require('./broker.js');
 const serve = require('./serve.js');
+const ntfyMock = require('./ntfy-mock.js');
 const C = require('../chess-rules.js');
 const K = require('../checkers-rules.js');
 
 const BASE = 'http://127.0.0.1:8100/';
 const RELAYS = ['ws://127.0.0.1:9101/mqtt', 'ws://127.0.0.1:9102/mqtt'];
+const HTTP = 'http://127.0.0.1:9200/';
 const SHOTS = process.env.SHOTS || require('path').join(__dirname, 'shots');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, extra) => { if (!ok) failed++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || extra === undefined ? '' : '  -> ' + JSON.stringify(extra))); };
 
-async function phone(browser, dark) {
+// slow = true makes a phone that cannot use WebSockets at all (only the web-request road).
+async function phone(browser, dark, slow) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: dark ? 'dark' : 'light' });
-  await ctx.addInitScript(relays => { window.CB_TEST_RELAYS = relays; }, RELAYS);
+  await ctx.addInitScript(cfg => { window.CB_TEST_RELAYS = cfg.relays; window.CB_TEST_HTTP = cfg.http; }, { relays: slow ? [] : RELAYS, http: HTTP });
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: serve.fontCss }));
   const page = await ctx.newPage();
   page.on('pageerror', e => { failed++; console.log('PAGE ERROR', e.message); });
@@ -31,6 +34,7 @@ const until = async (fn, ms = 4000) => { const t = Date.now(); for (;;) { try { 
 (async () => {
   const b1 = await startBroker(9101), b2 = await startBroker(9102);
   const srv = await serve(8100);
+  const ntfy = await ntfyMock(9200);
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 
   // ---------- chess on two phones ----------
@@ -137,6 +141,51 @@ const until = async (fn, ms = 4000) => { const t = Date.now(); for (;;) { try { 
   check('captured man leaves both boards', await until(async () => (await pieceAt(B, 'e5')) === 'e5' && ((await pieceAt(B, 'f6')) || '').includes('White man')), await pieceAt(B, 'e5'));
   await A.close(); await B.close(); await W.close();
 
+  check('with the fast road up, the slow road carries only hellos on entering and what was sent while the relays were down', ntfy.posts() <= 30, ntfy.posts());
+
+  // ---------- no WebSockets anywhere: both phones on the slow road ----------
+  const startChess = async (host, guest, label) => {
+    await host.goto(BASE);
+    await host.fill('#playerName', 'Dad');
+    await until(async () => (await host.locator('#netText').innerText()).startsWith('Connected'));
+    await host.click('#segGame [data-v="chess"]');
+    await host.click('#segSide [data-v="w"]');
+    await host.click('#createBtn');
+    const c = await host.locator('#inviteCode').innerText();
+    await guest.goto(BASE);
+    await guest.fill('#playerName', 'Misha');
+    await until(async () => (await guest.locator('#netText').innerText()).startsWith('Connected'));
+    await guest.fill('#joinCode', c);
+    await guest.click('#joinBtn');
+    check(label + ': guest joins', await until(async () => (await say(guest)).includes('Waiting for Dad')), await say(guest).catch(() => ''));
+    check(label + ': host sees guest', await until(async () => (await say(host)).includes('Your move')), await say(host));
+    const line = ['e2e4', 'e7e5', 'g1f3', 'b8c6'];
+    for (let i = 0; i < line.length; i++) {
+      await mv(i % 2 ? guest : host, line[i]);
+      check(label + ': move ' + line[i] + ' arrives', await until(async () => ((await pieceAt(i % 2 ? host : guest, line[i].slice(2))) || '').includes(i % 2 ? 'Black' : 'White')));
+    }
+    return c;
+  };
+  const S1 = await phone(browser, false, true), S2 = await phone(browser, false, true);
+  const c3 = await startChess(S1, S2, 'slow+slow');
+  // the host closes the page; a newcomer still gets the position from what the service kept
+  await S1.close();
+  const S3 = await phone(browser, false, true);
+  await S3.goto(BASE);
+  await S3.fill('#playerName', 'Sasha');
+  await S3.fill('#joinCode', c3);
+  await S3.click('#joinBtn');
+  check('slow road: a newcomer gets the stored position with nobody else sending', await until(async () => ((await pieceAt(S3, 'c6')) || '').includes('Black knight')), await say(S3).catch(() => ''));
+  await S2.close(); await S3.close();
+
+  // ---------- mixed: one phone fast, the other slow, either way round ----------
+  let F = await phone(browser), S = await phone(browser, false, true);
+  await startChess(F, S, 'fast host + slow guest');
+  await F.close(); await S.close();
+  F = await phone(browser); S = await phone(browser, false, true);
+  await startChess(S, F, 'slow host + fast guest');
+  await F.close(); await S.close();
+
   // ---------- whole random games through the screen, on one phone ----------
   const L = await phone(browser);
   await L.goto(BASE);
@@ -179,7 +228,7 @@ const until = async (fn, ms = 4000) => { const t = Date.now(); for (;;) { try { 
   await playThrough('checkers american', K, 'checkers', 'us', 11);
   await L.close();
 
-  await browser.close(); srv.close(); await b1.close(); await b2.close();
+  await browser.close(); srv.close(); ntfy.close(); await b1.close(); await b2.close();
   console.log(failed ? `\n${failed} FAILED` : '\nall screen checks passed');
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
