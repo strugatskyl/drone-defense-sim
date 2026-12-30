@@ -7,16 +7,18 @@ module.exports = port => new Promise(res => {
     const u = new URL(req.url, 'http://x'), parts = u.pathname.split('/').filter(Boolean);
     const cors = { 'access-control-allow-origin': '*' };
     if (u.pathname === '/v1/health') { rsp.writeHead(200, cors); rsp.end('{"healthy":true}'); return; }
+    const publish = body => {
+      posts++;
+      const m = { id: 'm' + (++n), time: Math.floor(Date.now() / 1000), event: 'message', topic: parts[0], message: body };
+      last[parts[0]] = m;
+      (subs[parts[0]] || []).forEach(s => s.write('data: ' + JSON.stringify(m) + '\n\n'));
+      rsp.writeHead(200, cors); rsp.end(JSON.stringify(m));
+    };
+    if (req.method === 'GET' && parts.length === 2 && parts[1] === 'publish') { publish(u.searchParams.get('message') || ''); return; }
     if (req.method === 'POST' && parts.length === 1) {
       let body = '';
       req.on('data', d => { body += d; });
-      req.on('end', () => {
-        posts++;
-        const m = { id: 'm' + (++n), time: Math.floor(Date.now() / 1000), event: 'message', topic: parts[0], message: body };
-        last[parts[0]] = m;
-        (subs[parts[0]] || []).forEach(s => s.write('data: ' + JSON.stringify(m) + '\n\n'));
-        rsp.writeHead(200, cors); rsp.end(JSON.stringify(m));
-      });
+      req.on('end', () => publish(body));
       return;
     }
     if (req.method === 'GET' && parts.length === 2 && parts[1] === 'sse') {

@@ -182,7 +182,17 @@
       open(newCode) { code = newCode; if (code) connect(); else { shut(); open = false; } },
       publish(kind, msg) {
         if (!code || enc.encode(msg).length > 3800) return false;     // the service takes short messages only
-        try { fetch(base + topic(kind), { method: 'POST', body: msg }).catch(() => {}); return true; } catch (e) { return false; }
+        const url = base + topic(kind), packed = encodeURIComponent(msg);
+        // A message can be sent two ways: inside a web address (works even where uploads are blocked,
+        // but only while it is short) or as an upload. Try the first, fall back to the second.
+        const inAddress = () => fetch(url + '/publish?message=' + packed, { cache: 'no-store' });
+        const upload = () => fetch(url, { method: 'POST', body: msg });
+        const check = r => { if (!r.ok) throw new Error('refused'); };
+        try {
+          if (packed.length < 6000) inAddress().then(check).catch(() => upload()).catch(() => {});
+          else upload().catch(() => {});
+          return true;
+        } catch (e) { return false; }
       },
       wake() {
         if (stopped) return;
