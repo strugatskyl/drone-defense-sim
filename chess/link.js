@@ -183,14 +183,13 @@
       publish(kind, msg) {
         if (!code || enc.encode(msg).length > 3800) return false;     // the service takes short messages only
         const url = base + topic(kind), packed = encodeURIComponent(msg);
-        // A message can be sent two ways: inside a web address (works even where uploads are blocked,
-        // but only while it is short) or as an upload. Try the first, fall back to the second.
-        const inAddress = () => fetch(url + '/publish?message=' + packed, { cache: 'no-store' });
+        // A message is sent as an upload (POST), the way the service documents it. If that is refused
+        // and the message is short, it is tried once more packed into the web address instead.
         const upload = () => fetch(url, { method: 'POST', body: msg });
+        const inAddress = () => fetch(url + '/publish?message=' + packed, { mode: 'no-cors', cache: 'no-store' });
         const check = r => { if (!r.ok) throw new Error('refused'); };
         try {
-          if (packed.length < 6000) inAddress().then(check).catch(() => upload()).catch(() => {});
-          else upload().catch(() => {});
+          upload().then(check).catch(() => (packed.length < 6000 ? inAddress() : null)).catch(() => {});
           return true;
         } catch (e) { return false; }
       },
