@@ -1,0 +1,18 @@
+{
+  "name": "chess-checkers-tests",
+  "private": true,
+  "description": "Checks for the chess and checkers page. Not needed to play.",
+  "scripts": {
+    "rules": "node rules.test.js",
+    "link": "node link.test.js",
+    "screen": "node e2e.test.js",
+    "test": "node rules.test.js && node link.test.js && node e2e.test.js"
+  },
+  "devDependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.0.0",
+    "@fontsource/big-shoulders-display": "^5.0.0",
+    "aedes": "^2.2.1",
+    "playwright-core": "^1.50.0",
+    "ws": "^8.18.0"
+  }
+}

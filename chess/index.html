@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess and checkers for two</title>
+<meta name="claude:search" content="A chess and checkers board game for two players, each on their own phone. One player creates a game and gets a short code or link, the other joins, and moves appear on both screens. Checkers can be played with Russian or American rules. Green and buff tournament board, tap a piece then a square to move; also works as pass-and-play on one phone.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap">
+<style>
+/* Plan: a school chess club. The green-and-buff roll-up tournament board is the picture; the two player
+   strips work like the two halves of a chess clock (the side to move is lit); moves go on a scoresheet.
+   Tall condensed sign lettering for names and labels, a plain legible face for everything else. */
+:root{--bg:#e7ebe2;--panel:#f6f7f1;--ink:#14201a;--muted:#5a695f;--line:#c6cec1;--lamp:#f4c531;--lamp-ink:#1d1a05;--danger:#b83227;
+  --sq-d:#5c8a61;--sq-l:#edeacc;--pw:#fbf9f0;--pw-line:#1b1b1b;--pb:#262b2d;--pb-line:#0a0c0d;
+  --display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;--body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#101713;--panel:#1a241e;--ink:#e9eee3;--muted:#94a499;--line:#2e3c33;--lamp:#f0be28;--danger:#e8705f;--sq-d:#4f7a55;--sq-l:#dedbbf}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#101713;--panel:#1a241e;--ink:#e9eee3;--muted:#94a499;--line:#2e3c33;--lamp:#f0be28;--danger:#e8705f;--sq-d:#4f7a55;--sq-l:#dedbbf}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 var(--body);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--lamp);outline-offset:2px}
+[hidden]{display:none!important}
+.label{font:700 14px/1 var(--display);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.btn{min-height:48px;padding:0 18px;border-radius:10px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:700}
+.btn.quiet{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- The pieces, drawn once and reused on every square. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="pc-p" viewBox="0 0 100 100"><circle cx="50" cy="31" r="13"/><path d="M38 45h24a3 3 0 0 1 0 6h-3c1 10 6 18 12 24H29c6-6 11-14 12-24h-3a3 3 0 0 1 0-6z"/><path d="M27 75h46a5 5 0 0 1 5 5v8H22v-8a5 5 0 0 1 5-5z"/></symbol>
+    <symbol id="pc-r" viewBox="0 0 100 100"><path d="M27 14h11v8h7v-8h10v8h7v-8h11v20H27z"/><path d="M33 34h34l3 39H30z"/><path d="M25 73h50a5 5 0 0 1 5 5v10H20V78a5 5 0 0 1 5-5z"/></symbol>
+    <symbol id="pc-n" viewBox="0 0 100 100"><path d="M31 74c0-10 9-14 11-23-4 4-10 9-15 7-6-2-9-8-7-14 6-8 13-14 17-23 1-5 3-10 6-14 4 4 6 8 8 11 15 4 26 20 25 38 0 7-2 13-4 18z"/><circle class="pd" cx="38" cy="33" r="2.6"/><path class="pl" d="M54 25c8 6 13 17 13 30"/><path d="M25 74h50a5 5 0 0 1 5 5v9H20v-9a5 5 0 0 1 5-5z"/></symbol>
+    <symbol id="pc-b" viewBox="0 0 100 100"><circle cx="50" cy="12" r="5.5"/><path d="M50 18c11 9 18 19 18 29 0 8-8 12-18 12s-18-4-18-12c0-10 7-20 18-29z"/><path class="pl" d="M56 30 47 44"/><path d="M36 59h28a3 3 0 0 1 0 6H36a3 3 0 0 1 0-6z"/><path d="M41 65h18c1 5 5 8 10 10H31c5-2 9-5 10-10z"/><path d="M27 75h46a5 5 0 0 1 5 5v8H22v-8a5 5 0 0 1 5-5z"/></symbol>
+    <symbol id="pc-q" viewBox="0 0 100 100"><path d="M31 66 20 33l14 15 3-22 13 21 13-21 3 22 14-15-11 33z"/><circle cx="20" cy="29" r="4.5"/><circle cx="37" cy="22" r="4.5"/><circle cx="50" cy="18" r="4.5"/><circle cx="63" cy="22" r="4.5"/><circle cx="80" cy="29" r="4.5"/><path d="M30 66h40v8H30z"/><path d="M26 74h48a5 5 0 0 1 5 5v9H21v-9a5 5 0 0 1 5-5z"/></symbol>
+    <symbol id="pc-k" viewBox="0 0 100 100"><path d="M46 5h8v7h7v8h-7v8h-8v-8h-7v-8h7z"/><path d="M50 28c13 0 27 6 27 18 0 8-5 14-8 20H31c-3-6-8-12-8-20 0-12 14-18 27-18z"/><path class="pl" d="M50 30v34"/><path d="M30 66h40v8H30z"/><path d="M26 74h48a5 5 0 0 1 5 5v9H21v-9a5 5 0 0 1 5-5z"/></symbol>
+    <symbol id="pc-man" viewBox="0 0 100 100"><circle cx="50" cy="50" r="37"/><circle class="pl" cx="50" cy="50" r="27"/><circle class="pl" cx="50" cy="50" r="15"/></symbol>
+    <symbol id="pc-king" viewBox="0 0 100 100"><circle cx="50" cy="50" r="37"/><circle class="pl" cx="50" cy="50" r="29"/><path class="pd" d="M33 62 29 40l11 9 10-14 10 14 11-9-4 22z"/></symbol>
+    <symbol id="ic-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-flip" viewBox="0 0 24 24"><path d="M7 4v15m0 0-3-3m3 3 3-3M17 20V5m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-sound" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="ic-mute" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<style>
+/* ---- lobby ---- */
+#lobby{max-width:480px;margin:0 auto;padding:0 0 28px;display:flex;flex-direction:column;gap:18px}
+.strip{display:grid;grid-template-columns:repeat(8,1fr);border-bottom:3px solid var(--ink)}
+.strip i{position:relative;aspect-ratio:1;display:block;background:var(--sq-l)}
+.strip i.d{background:var(--sq-d)}
+.hero{padding:0 16px}
+.hero h1{margin:0;font:900 clamp(44px,14vw,68px)/.88 var(--display);letter-spacing:-.005em;text-transform:uppercase;text-wrap:balance}
+.hero p{margin:10px 0 0;color:var(--muted)}
+.field{padding:0 16px;display:flex;flex-direction:column;gap:6px}
+.field input,.joinrow input{height:48px;border-radius:10px;border:2px solid var(--line);background:var(--panel);padding:0 14px;min-width:0}
+.card{margin:0 16px;padding:16px;border-radius:14px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.card h2{margin:0;font:900 26px/1 var(--display);text-transform:uppercase;letter-spacing:.02em}
+.opt{display:flex;flex-direction:column;gap:6px}
+.seg{display:flex;border:2px solid var(--ink);border-radius:10px;overflow:hidden}
+.seg button{flex:1;min-height:44px;border:0;background:transparent;font-weight:700;padding:0 6px}
+.seg button+button{border-left:2px solid var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.hint{margin:0;color:var(--muted);font-size:14px}
+.joinrow{display:flex;gap:10px}
+.joinrow input{flex:1;font:900 26px/1 var(--display);letter-spacing:.2em;text-transform:uppercase}
+.joinrow input::placeholder{letter-spacing:.06em;font-weight:700;opacity:.55}
+.saved{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.saved li{display:flex;align-items:center;gap:8px}
+.saved .open{flex:1;min-width:0;text-align:left;min-height:48px;padding:6px 12px;border-radius:10px;border:2px solid var(--line);background:transparent;display:flex;flex-direction:column;justify-content:center}
+.saved .open b{font:900 19px/1.1 var(--display);letter-spacing:.06em}
+.saved .open span{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.saved .drop{width:44px;height:48px;border:0;background:transparent;color:var(--muted);font-size:22px;border-radius:10px}
+#net{margin:0 16px;font-size:14px;color:var(--muted);display:flex;gap:8px;align-items:baseline}
+#net a{color:var(--ink);font-weight:700}
+.dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--muted);display:inline-block}
+.dot.on{background:#3fa35a}
+.dot.off{background:var(--danger)}
+.warn{color:var(--danger);font-size:14px;margin:0}
+</style>
+<main id="lobby">
+  <div class="strip" id="strip" aria-hidden="true"></div>
+  <div class="hero">
+    <h1>Chess &amp; Checkers</h1>
+    <p>Two phones, one board. Start a game, send the code, play.</p>
+  </div>
+  <label class="field"><span class="label">Your name</span>
+    <input id="playerName" type="text" maxlength="20" autocomplete="nickname" placeholder="Type your name">
+  </label>
+  <p id="net"><span class="dot" id="netDot"></span><span id="netText">Connecting to the game server…</span></p>
+
+  <section class="card" aria-labelledby="newTitle">
+    <h2 id="newTitle">New game</h2>
+    <div class="opt"><span class="label">Game</span>
+      <div class="seg" id="segGame"><button type="button" data-v="chess">Chess</button><button type="button" data-v="checkers">Checkers</button></div>
+    </div>
+    <div class="opt" id="rulesOpt"><span class="label">Checkers rules</span>
+      <div class="seg" id="segRules"><button type="button" data-v="ru">Russian</button><button type="button" data-v="us">American</button></div>
+      <p class="hint" id="rulesHint"></p>
+    </div>
+    <div class="opt"><span class="label">You play</span>
+      <div class="seg" id="segSide"><button type="button" data-v="w">White</button><button type="button" data-v="b">Black</button><button type="button" data-v="r">Random</button></div>
+    </div>
+    <button class="btn" id="createBtn" type="button">Create game for two phones</button>
+    <button class="btn quiet" id="localBtn" type="button">Play on this phone</button>
+  </section>
+
+  <section class="card" aria-labelledby="joinTitle">
+    <h2 id="joinTitle">Join a game</h2>
+    <form class="joinrow" id="joinForm">
+      <input id="joinCode" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="5" placeholder="Code" aria-label="Game code">
+      <button class="btn" id="joinBtn" type="submit">Join</button>
+    </form>
+    <p class="warn" id="joinMsg" hidden></p>
+  </section>
+
+  <section class="card" id="savedCard" aria-labelledby="savedTitle" hidden>
+    <h2 id="savedTitle">Your games</h2>
+    <ul class="saved" id="savedList"></ul>
+  </section>
+
+</main>
+
+<style>
+/* ---- game ---- */
+#game{--b:min(100vw,560px,100vh - 250px);--b:min(100vw,560px,100dvh - 250px);height:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column}
+.top{flex:none;height:48px;display:flex;align-items:center;gap:4px;padding:0 6px}
+.icon{flex:none;width:44px;height:44px;border:0;background:transparent;border-radius:10px;display:grid;place-items:center}
+.icon svg{width:24px;height:24px}
+.top .ttl{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;white-space:nowrap;overflow:hidden}
+.top .ttl b{font:900 24px/1 var(--display);text-transform:uppercase;letter-spacing:.02em}
+.codebtn{border:0;background:transparent;padding:6px 4px;font:700 17px/1 var(--display);letter-spacing:.14em;color:var(--muted);border-radius:6px}
+.who{flex:none;height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border-left:6px solid transparent}
+.who .chip{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--pw-line);background:var(--pw)}
+.who .chip.b{background:var(--pb);border-color:var(--muted)}
+.who .nm{font:700 20px/1 var(--display);letter-spacing:.03em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.who .st{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.who .got{margin-left:auto;display:flex;align-items:center;font-size:13px;color:var(--muted);white-space:nowrap}
+.who .got .pc{position:static;width:17px;height:17px;margin-left:-5px}
+.who .got .pc:first-child{margin-left:0}
+.who .got b{margin-left:5px;font-variant-numeric:tabular-nums}
+.who.turn{background:var(--lamp);color:var(--lamp-ink);border-left-color:var(--lamp-ink)}
+.who.turn .st,.who.turn .got{color:var(--lamp-ink)}
+.boardwrap{flex:none;position:relative;width:var(--b);height:var(--b);align-self:center}
+.board{width:100%;height:100%;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);user-select:none;-webkit-user-select:none}
+.sq{position:relative;border:0;padding:0;margin:0;border-radius:0;background:var(--sq-l);display:block;min-width:0;min-height:0}
+.sq.d{background:var(--sq-d)}
+.sq:focus-visible{outline-offset:-3px;z-index:2}
+.sq .co{position:absolute;font:700 10px/1 var(--body);color:var(--sq-d);pointer-events:none}
+.sq.d .co{color:var(--sq-l)}
+.sq .co.f{right:3px;bottom:2px}
+.sq .co.r{left:3px;top:2px}
+.pc{position:absolute;inset:4%;width:92%;height:92%;pointer-events:none;stroke-width:3.4;stroke-linejoin:round;stroke-linecap:round;fill:var(--pw);stroke:var(--pw-line);--pd:var(--pw-line)}
+.pc.b{fill:var(--pb);stroke:var(--pb-line);--pd:#d7d4ba}
+.pc .pd,.pd{fill:var(--pd);stroke:none}
+.pl{fill:none;stroke:var(--pd);stroke-width:2.6}
+.pc.move{transition:transform .2s ease-out}
+.sq.last::before,.sq.sel::before{content:"";position:absolute;inset:0;background:var(--lamp);opacity:.5}
+.sq.sel::before{opacity:.85}
+.sq.chk::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,#e0392b 0,#e0392b 30%,transparent 72%);opacity:.9}
+.sq.tgt::after{content:"";position:absolute;left:36%;top:36%;width:28%;height:28%;border-radius:50%;background:#101a14;opacity:.34}
+.sq.tgt.cap::after{left:5%;top:5%;width:90%;height:90%;background:transparent;border:5px solid #101a14;box-sizing:border-box}
+.sq.can .pc{filter:drop-shadow(0 0 5px var(--lamp)) drop-shadow(0 0 2px var(--lamp))}
+.sq.gone .pc{opacity:.3}
+.promo{position:absolute;inset:0;background:rgba(10,16,12,.62);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:5}
+.promo .row{display:flex;gap:8px}
+.promo .row button{width:calc(var(--b)/5.2);height:calc(var(--b)/5.2);max-width:92px;max-height:92px;border-radius:12px;border:2px solid var(--pw-line);background:var(--sq-l);position:relative;padding:0}
+.promo p{margin:0;color:#fff;font:700 20px/1 var(--display);letter-spacing:.06em;text-transform:uppercase}
+.promo .btn{background:transparent;border-color:#fff;color:#fff;min-height:44px}
+.say{flex:none;min-height:52px;padding:8px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.say p{margin:0;flex:1;min-width:150px;font-weight:700}
+.say .btn{min-height:44px;padding:0 14px}
+.acts{flex:none;display:flex;gap:8px;padding:0 16px 10px}
+.acts .btn{flex:1;min-height:44px;padding:0 6px}
+.under{flex:1;min-height:0;overflow:auto;padding:0 16px 16px}
+.sheet{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 18px;font-variant-numeric:tabular-nums}
+.sheet li{display:grid;grid-template-columns:2.2em 1fr 1fr;gap:4px;padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.sheet li span:first-child{color:var(--muted)}
+.sheet li .now{font-weight:700;text-decoration:underline;text-decoration-color:var(--lamp);text-decoration-thickness:3px;text-underline-offset:3px}
+.invite{border:2px dashed var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;margin-bottom:14px}
+.invite .big{font:900 54px/1 var(--display);letter-spacing:.16em}
+.invite p{margin:0;color:var(--muted);font-size:15px}
+.invite .row{display:flex;gap:8px;flex-wrap:wrap}
+.invite .row .btn{flex:1;min-width:130px}
+.invite input{width:100%;height:44px;border-radius:10px;border:2px solid var(--line);background:var(--panel);padding:0 10px;font-size:14px}
+@media (max-height:560px){.under{flex:none;overflow:visible}#game{height:auto;min-height:100%}}
+</style>
+<main id="game" hidden>
+  <header class="top">
+    <button class="icon" id="backBtn" type="button" aria-label="Back to the games list"><svg><use href="#ic-back"/></svg></button>
+    <div class="ttl"><b id="gameName">Chess</b><button class="codebtn" id="codeBtn" type="button" hidden></button><span class="dot" id="linkDot" hidden></span></div>
+    <button class="icon" id="soundBtn" type="button" aria-label="Sound on"><svg><use id="soundUse" href="#ic-sound"/></svg></button>
+    <button class="icon" id="flipBtn" type="button" aria-label="Turn the board around"><svg><use href="#ic-flip"/></svg></button>
+  </header>
+  <div class="who" id="whoTop"></div>
+  <div class="boardwrap">
+    <div class="board" id="board" role="group" aria-label="Board"></div>
+    <div class="promo" id="promo" hidden>
+      <p>Turn the pawn into</p>
+      <div class="row" id="promoRow"></div>
+      <button class="btn" id="promoCancel" type="button">Cancel</button>
+    </div>
+  </div>
+  <div class="who" id="whoBottom"></div>
+  <div class="say" id="say" aria-live="polite"></div>
+  <div class="acts" id="acts"></div>
+  <div class="under">
+    <div class="invite" id="invite" hidden>
+      <span class="label">Game code</span>
+      <div class="big" id="inviteCode"></div>
+      <p id="inviteText">On the other phone, open this page and type the code. Or send the link.</p>
+      <div class="row"><button class="btn" id="shareBtn" type="button">Send the link</button><button class="btn quiet" id="copyBtn" type="button">Copy the link</button></div>
+      <input id="inviteUrl" type="text" readonly aria-label="Link to this game" hidden>
+    </div>
+    <ol class="sheet" id="sheet" aria-label="Moves"></ol>
+  </div>
+</main>
+
+<script src="chess-rules.js"></script>
+<script src="checkers-rules.js"></script>
+<script src="link.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
