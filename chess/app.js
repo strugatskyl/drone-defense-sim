@@ -24,10 +24,13 @@
   const FILES = 'abcdefgh';
 
   // ---------- storage (a browser may refuse it; the game still runs without) ----------
+  // Adding ?p=name to the address gives a separate set of saved data, so two tabs of one browser
+  // can act as two different phones (handy for trying the game out alone).
+  const NS = 'cb' + ((/[?&]p=([a-z0-9]{1,8})(&|$)/i.exec(location.search) || [])[1] || '') + '.';
   const store = {
-    get(k, d) { try { const v = localStorage.getItem('cb.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('cb.' + k, JSON.stringify(v)); } catch (e) { /* no storage here */ } },
-    del(k) { try { localStorage.removeItem('cb.' + k); } catch (e) { /* no storage here */ } },
+    get(k, d) { try { const v = localStorage.getItem(NS + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch (e) { /* no storage here */ } },
+    del(k) { try { localStorage.removeItem(NS + k); } catch (e) { /* no storage here */ } },
   };
   const randomText = (n, chars) => Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
   let ME = store.get('id', null);
